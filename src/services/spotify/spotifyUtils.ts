@@ -244,7 +244,9 @@ export function createSortableArtistAlbumsPager(
               {pageSize: spotifySettings.restrictedApi ? 10 : 40},
               false
           )
-        : new SpotifyPager<MediaAlbum>(fetchArtistAlbums);
+        : new SpotifyPager<MediaAlbum>(fetchArtistAlbums, {
+              pageSize: spotifySettings.restrictedApi ? 10 : 40,
+          });
 
     if (spotifySettings.restrictedApi) {
         // "Top Tracks" not supported.
