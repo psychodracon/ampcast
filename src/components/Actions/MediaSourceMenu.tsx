@@ -7,12 +7,15 @@ import SortParams from 'types/SortParams';
 import {getMediaLabel} from 'utils';
 import {getMediaListId, getMediaSourceItems} from 'services/mediaServices/mediaSources';
 import {
+    getSourceFilters,
     getSourceSorting,
+    setSourceFilter,
     setSourceView,
     setSourceSorting,
 } from 'services/mediaServices/servicesSettings';
 import PopupMenu, {
     PopupMenuItem,
+    PopupMenuItemCheckbox,
     PopupMenuItemGroup,
     PopupMenuItemRadio,
     PopupMenuProps,
@@ -89,10 +92,14 @@ export function MediaSourceMenuItems({
         }
     }
     if (secondaryMenuItems) {
-        const getMenuItem = (menu: MenuItems | undefined, level = 1, type: 'sort' | 'view') =>
+        const getMenuItem = (
+            menu: MenuItems | undefined,
+            level = 1,
+            type: 'sort' | 'filter' | 'view'
+        ) =>
             menu?.[type] ? (
                 <PopupMenuItem
-                    label={`${menu.label}: ${type === 'sort' ? 'Sort' : 'View'}`}
+                    label={`${menu.label}: ${typeLabels[type]}`}
                     key={`${type}${level}`}
                 >
                     {menu[type]}
@@ -102,12 +109,15 @@ export function MediaSourceMenuItems({
             <>
                 {[
                     getMenuItem(primaryMenuItems, 1, 'sort'),
+                    getMenuItem(primaryMenuItems, 1, 'filter'),
                     getMenuItem(primaryMenuItems, 1, 'view'),
                     <PopupMenuSeparator key="s-1" />,
                     getMenuItem(secondaryMenuItems, 2, 'sort'),
+                    getMenuItem(secondaryMenuItems, 2, 'filter'),
                     getMenuItem(secondaryMenuItems, 2, 'view'),
                     <PopupMenuSeparator key="s-2" />,
                     getMenuItem(tertiaryMenuItems, 3, 'sort'),
+                    getMenuItem(tertiaryMenuItems, 3, 'filter'),
                     getMenuItem(tertiaryMenuItems, 3, 'view'),
                 ]}
             </>
@@ -127,9 +137,12 @@ export function MediaSourceMenuItems({
     return <>{primaryMenuItems.sort || primaryMenuItems.view}</>;
 }
 
+const typeLabels = {sort: 'Sort', filter: 'Filter', view: 'View'};
+
 interface MenuItems {
     label: string;
     sort?: React.ReactNode;
+    filter?: React.ReactNode;
     view?: React.ReactNode;
 }
 
@@ -195,6 +208,24 @@ function getMenuItems(
                 </>
             );
         }
+    }
+    if (items.filters) {
+        const activeFilters = getSourceFilters(id);
+        menuItems.filter = (
+            <PopupMenuItemGroup>
+                {Object.entries(items.filters).map(([filter, label]) => {
+                    const checked = activeFilters.includes(filter);
+                    return (
+                        <PopupMenuItemCheckbox
+                            label={label}
+                            checked={checked}
+                            onClick={() => setSourceFilter(id, filter, !checked)}
+                            key={filter}
+                        />
+                    );
+                })}
+            </PopupMenuItemGroup>
+        );
     }
     const views = items.layout?.views || ['card', 'card compact', 'card small', 'details'];
     const currentView = listView?.dataset.view;

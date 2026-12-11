@@ -29,6 +29,7 @@ export interface MediaSourceItems<T extends MediaObject = MediaObject> {
     readonly label?: string; // 'Playlists', 'Songs', etc
     readonly layout?: Partial<MediaListLayout>;
     readonly sort?: MediaListSort;
+    readonly filters?: Record<string, string>; // filter id => menu label
     readonly itemKey?: ConditionalKeys<T, string | number>;
     readonly emptyMessage?: string;
 }

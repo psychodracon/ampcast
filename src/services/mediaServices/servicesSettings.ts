@@ -20,17 +20,19 @@ import {getMediaSource} from './mediaSources';
 
 type AnyMediaSource = Pick<MediaSource<any>, 'id' | 'defaultHidden'>;
 type FieldsSettings = Record<string, readonly Field[] | undefined>;
+type FiltersSettings = Record<string, readonly string[] | undefined>;
 type HiddenSettings = Record<string, boolean | undefined>;
 type SortingSettings = Record<string, SortParams | undefined>;
 type ViewSettings = Record<string, MediaListLayout['view'] | undefined>;
 
 const key_fields = 'fields2';
+const key_filters = 'filters';
 const key_hidden = 'hidden';
 const key_sorting = 'sorting2';
 const key_view = 'view';
 
 export function getServicesSettingsKeys(): readonly string[] {
-    return [key_hidden, key_sorting].map((key) => `services/${key}`);
+    return [key_hidden, key_sorting, key_filters].map((key) => `services/${key}`);
 }
 
 export function getServicesLayoutSettingsKeys(): readonly string[] {
@@ -40,10 +42,12 @@ export function getServicesLayoutSettingsKeys(): readonly string[] {
 const storage = new LiteStorage('services');
 
 const initialFieldsSettings = storage.getJson<FieldsSettings>(key_fields, {});
+const initialFiltersSettings = storage.getJson<FiltersSettings>(key_filters, {});
 const initialHiddenSettings = storage.getJson<HiddenSettings>(key_hidden, {});
 const initialSortingSettings = storage.getJson<SortingSettings>(key_sorting, {});
 const initialViewSettings = storage.getJson<ViewSettings>(key_view, {});
 const fields$ = new BehaviorSubject(initialFieldsSettings);
+const filters$ = new BehaviorSubject(initialFiltersSettings);
 const hidden$ = new BehaviorSubject(initialHiddenSettings);
 const sorting$ = new BehaviorSubject(initialSortingSettings);
 const view$ = new BehaviorSubject(initialViewSettings);
@@ -77,6 +81,13 @@ export function observeSourceFields(id: string): Observable<readonly Field[] | u
 export function observeSourceView(id: string): Observable<MediaListLayout['view'] | undefined> {
     return view$.pipe(
         map(() => getSourceView(id)),
+        distinctUntilChanged()
+    );
+}
+
+export function observeSourceFilters(id: string): Observable<readonly string[]> {
+    return filters$.pipe(
+        map(() => getSourceFilters(id)),
         distinctUntilChanged()
     );
 }
@@ -153,6 +164,10 @@ export function getSourceFields(id: string): readonly Field[] | undefined {
     return fields$.value[id];
 }
 
+export function getSourceFilters(id: string): readonly string[] {
+    return filters$.value[id] ?? [];
+}
+
 export function getSourceSorting(id: string): SortParams | undefined {
     return sorting$.value[id];
 }
@@ -173,6 +188,14 @@ export function setSourceFields(id: string, fields: readonly Field[]): void {
     const newSettings = {...settings, ...{[id]: fields}};
     storage.setJson(key_fields, newSettings);
     fields$.next(newSettings);
+}
+
+export function setSourceFilter(id: string, filter: string, enabled: boolean): void {
+    const settings = filters$.value;
+    const filters = getSourceFilters(id).filter((key) => key !== filter);
+    const newSettings = {...settings, [id]: enabled ? [...filters, filter] : filters};
+    storage.setJson(key_filters, newSettings);
+    filters$.next(newSettings);
 }
 
 export function setSourceSorting(

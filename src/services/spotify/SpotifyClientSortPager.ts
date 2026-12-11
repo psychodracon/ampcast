@@ -1,6 +1,13 @@
 import {mergeMap, of, tap} from 'rxjs';
-import {getSourceSorting, observeSourceSorting} from 'services/mediaServices/servicesSettings';
+import {
+    getSourceFilters,
+    getSourceSorting,
+    observeSourceFilters,
+    observeSourceSorting,
+} from 'services/mediaServices/servicesSettings';
 import SequentialPager from 'services/pagers/SequentialPager';
+import AlbumType from 'types/AlbumType';
+import MediaAlbum from 'types/MediaAlbum';
 import MediaObject from 'types/MediaObject';
 import {PagerConfig} from 'types/Pager';
 import SortParams from 'types/SortParams';
@@ -12,6 +19,15 @@ import {createMediaObject, createSortableMediaArtist} from './spotifyUtils';
 const MAX_ITEMS = 2000;
 const DEFAULT_PAGE_SIZE = 50;
 
+// The filters a list can offer through MediaSourceItems.filters, by id.
+// Spotify reports EPs as singles, so "single" covers both.
+export const spotifyListFilters: Record<string, {label: string; keep: (item: any) => boolean}> = {
+    hideSingles: {
+        label: 'Hide Singles & EPs',
+        keep: (album: MediaAlbum) => album.albumType !== AlbumType.Single,
+    },
+};
+
 enum ArtistItemType {
     String = 'artist',
     Number = 2,
@@ -21,6 +37,7 @@ const logger = new Logger('SpotifyClientSortPager');
 
 export default class SpotifyClientSortPager<T extends MediaObject> extends SequentialPager<T> {
     private allItems: T[] = [];
+    private shownItems: T[] = [];
     private isFullyLoaded = false;
     private currentPage = 0;
 
@@ -48,13 +65,13 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
 
             const startIndex = this.currentPage * pageSize;
             const endIndex = startIndex + pageSize;
-            const items = this.allItems.slice(startIndex, endIndex);
+            const items = this.shownItems.slice(startIndex, endIndex);
             this.currentPage++;
 
             return {
                 items,
-                total: this.allItems.length,
-                atEnd: endIndex >= this.allItems.length,
+                total: this.shownItems.length,
+                atEnd: endIndex >= this.shownItems.length,
             };
         }, pagerConfig);
     }
@@ -81,6 +98,18 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
                         tap((sortParams) => {
                             if (sortParams && this.allItems.length > 0) {
                                 this.applySorting(this.allItems, sortParams);
+                                this.updateShownItems();
+                                this.resetPagination();
+                            }
+                        }),
+                    ),
+                    logger,
+                );
+                this.subscribeTo(
+                    observeSourceFilters(this.sortId).pipe(
+                        tap(() => {
+                            if (this.allItems.length > 0) {
+                                this.updateShownItems();
                                 this.resetPagination();
                             }
                         }),
@@ -94,6 +123,14 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
     private async loadAllData(): Promise<void> {
         this.allItems = await this.fetchAllItems();
         this.applySortingIfNeeded();
+        this.updateShownItems();
+    }
+
+    private updateShownItems(): void {
+        const filters = this.sortId ? getSourceFilters(this.sortId) : [];
+        this.shownItems = this.allItems.filter((item) =>
+            filters.every((id) => spotifyListFilters[id]?.keep(item) ?? true),
+        );
     }
 
     private async fetchAllItems(): Promise<T[]> {
@@ -138,8 +175,9 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
     private resetPagination(): void {
         this.currentPage = 0;
         const pageSize = this.config.pageSize || DEFAULT_PAGE_SIZE;
-        const firstPage = this.allItems.slice(0, pageSize);
+        const firstPage = this.shownItems.slice(0, pageSize);
         this.items = firstPage;
+        this.size = this.shownItems.length;
         this.currentPage = 1;
     }
 

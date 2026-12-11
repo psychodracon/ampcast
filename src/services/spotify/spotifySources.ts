@@ -27,7 +27,7 @@ import Pin, {Pinnable} from 'types/Pin';
 import {exists, getItemTypeFromSrc, getMediaObjectId, partition} from 'utils';
 import SpotifyRecentlyPlayedBrowser from './components/SpotifyRecentlyPlayedBrowser';
 import spotifyApi, {SpotifyAlbum, SpotifyArtist, SpotifyPlaylist} from './spotifyApi';
-import SpotifyClientSortPager from './SpotifyClientSortPager';
+import SpotifyClientSortPager, {spotifyListFilters} from './SpotifyClientSortPager';
 import SpotifyPager, {SpotifyPage} from './SpotifyPager';
 import spotifySettings from './spotifySettings';
 
@@ -277,6 +277,7 @@ const spotifyFollowedArtists: MediaSource<MediaArtist> = {
     },
     secondaryItems: {
         sort: spotifyArtistAlbumsSort,
+        filters: {hideSingles: spotifyListFilters.hideSingles.label},
     },
 
     search(): Pager<MediaArtist> {
