@@ -10,7 +10,6 @@ import {SpotifyPage} from './SpotifyPager';
 import {createMediaObject, createSortableMediaArtist} from './spotifyUtils';
 
 const MAX_ITEMS = 2000;
-const FETCH_SIZE = 50;
 const DEFAULT_PAGE_SIZE = 50;
 
 enum ArtistItemType {
@@ -102,11 +101,13 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
         let hasMore = true;
         let currentOffset = 0;
         let cursor = '';
+        // Spotify caps the limit per endpoint (artist albums: 10), so ask for the list's own page size.
+        const fetchSize = this.pageSize;
 
         while (hasMore && allItems.length < MAX_ITEMS) {
             try {
                 const page = await spotifyApiCallWithRetry(() =>
-                    this.fetchData(currentOffset, FETCH_SIZE, cursor),
+                    this.fetchData(currentOffset, fetchSize, cursor),
                 );
 
                 const mediaItems = page.items
@@ -114,8 +115,8 @@ export default class SpotifyClientSortPager<T extends MediaObject> extends Seque
                     .map((item: any) => this.createCustomMediaObject(item)) as T[];
 
                 allItems.push(...mediaItems);
-                hasMore = !!page.next && page.items.length === FETCH_SIZE;
-                currentOffset += FETCH_SIZE;
+                hasMore = !!page.next;
+                currentOffset += fetchSize;
                 cursor = page.next || '';
             } catch (error) {
                 console.error('Error fetching Spotify data:', error);
