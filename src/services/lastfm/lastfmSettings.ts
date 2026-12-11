@@ -9,33 +9,21 @@ const logger = new Logger('lastfmSettings');
 export interface LastFmCredentials {
     readonly apiKey: string;
     readonly secret: string;
+    readonly userKey: string;
+    readonly userSecret: string;
 }
 
 const storage = new LiteStorage('lastfm');
-const credentials$ = new BehaviorSubject<LastFmCredentials>({apiKey: '', secret: ''});
+const credentials$ = new BehaviorSubject<LastFmCredentials>({
+    apiKey: '',
+    secret: '',
+    userKey: '',
+    userSecret: '',
+});
 
 const lastfmSettings = {
-    get apiKey(): string {
-        return lf_api_key || storage.getString('apiKey');
-    },
-
-    set apiKey(apiKey: string) {
-        if (!lf_api_key) {
-            storage.setString('apiKey', apiKey);
-            credentials$.next({...credentials$.value, apiKey});
-        }
-    },
-
     get credentialsLocked(): boolean {
-        return !!lf_api_key;
-    },
-
-    get token(): string {
-        return storage.getString('token');
-    },
-
-    set token(token: string) {
-        storage.setString('token', token);
+        return !ampcastElectron;
     },
 
     get userId(): string {
@@ -44,6 +32,30 @@ const lastfmSettings = {
 
     set userId(userId: string) {
         storage.setString('userId', userId);
+    },
+
+    get fullAccess(): boolean {
+        return storage.getBoolean('fullAccess');
+    },
+
+    set fullAccess(fullAccess: boolean) {
+        storage.setBoolean('fullAccess', fullAccess);
+    },
+
+    get useOwnCredentials(): boolean {
+        return ampcastElectron ? storage.getBoolean('useOwnCredentials') : false;
+    },
+
+    set useOwnCredentials(useOwnCredentials: boolean) {
+        if (ampcastElectron) {
+            storage.setBoolean('useOwnCredentials', useOwnCredentials);
+            const credentials = credentials$.value;
+            credentials$.next({
+                ...credentials,
+                apiKey: useOwnCredentials ? credentials.userKey : lf_api_key,
+                secret: useOwnCredentials ? credentials.userSecret : lf_api_secret,
+            });
+        }
     },
 
     get sessionKey(): string {
@@ -78,41 +90,52 @@ const lastfmSettings = {
         return credentials$.value;
     },
 
+    async getApiKey(): Promise<string> {
+        if (ampcastElectron && this.useOwnCredentials) {
+            return ampcastElectron.getCredential('lastfm/api_key');
+        } else {
+            return lf_api_key;
+        }
+    },
+
+    async setApiKey(apiKey: string): Promise<void> {
+        if (ampcastElectron) {
+            await ampcastElectron.setCredential('lastfm/api_key', apiKey);
+            credentials$.next({...credentials$.value, apiKey, userKey: apiKey});
+        }
+    },
+
     async getSecret(): Promise<string> {
-        if (lf_api_secret) {
-            return lf_api_secret;
-        } else if (ampcastElectron) {
+        if (ampcastElectron && this.useOwnCredentials) {
             return ampcastElectron.getCredential('lastfm/secret');
         } else {
-            return storage.getString('secret');
+            return lf_api_secret;
         }
     },
 
     async setSecret(secret: string): Promise<void> {
-        if (!lf_api_secret) {
-            if (ampcastElectron) {
-                await ampcastElectron.setCredential('lastfm/secret', secret);
-            } else {
-                storage.setString('secret', secret);
-            }
-            credentials$.next({...credentials$.value, secret});
+        if (ampcastElectron) {
+            await ampcastElectron.setCredential('lastfm/secret', secret);
+            credentials$.next({...credentials$.value, secret, userSecret: secret});
         }
     },
 
     clear(): void {
+        const useOwnCredentials = this.useOwnCredentials;
         storage.clear();
-        // Restore credentials
-        if (!lf_api_key) {
-            storage.setString('apiKey', credentials$.value.apiKey);
-        }
-        if (!lf_api_secret && !ampcastElectron) {
-            storage.setString('secret', credentials$.value.secret);
-        }
+        this.useOwnCredentials = useOwnCredentials; // Restore.
     },
 };
 
-lastfmSettings
-    .getSecret()
-    .then((secret) => credentials$.next({apiKey: lastfmSettings.apiKey, secret}), logger.error);
+Promise.all([
+    lastfmSettings.getApiKey(),
+    lastfmSettings.getSecret(),
+    ampcastElectron?.getCredential('lastfm/api_key'),
+    ampcastElectron?.getCredential('lastfm/secret'),
+]).then(
+    ([apiKey, secret, userKey = '', userSecret = '']) =>
+        credentials$.next({apiKey, secret, userKey, userSecret}),
+    logger.error
+);
 
 export default lastfmSettings;

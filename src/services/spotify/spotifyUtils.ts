@@ -16,10 +16,10 @@ import Pager from 'types/Pager';
 import PlaybackType from 'types/PlaybackType';
 import Thumbnail from 'types/Thumbnail';
 import {Logger, getTextFromHtml} from 'utils';
+import {isBookmarked} from 'services/localdb/bookmarks';
 import spotifyApi, {
     SpotifyAlbum,
     SpotifyArtist,
-    SpotifyEpisode,
     SpotifyItem,
     SpotifyPlaylist,
     SpotifyTrack,
@@ -36,9 +36,6 @@ export function createMediaObject<T extends MediaObject>(
     position?: number
 ): T {
     switch (item.type) {
-        case 'episode':
-            return createMediaItemFromEpisode(item) as T;
-
         case 'artist':
             return createMediaArtist(item, inLibrary) as T;
 
@@ -48,27 +45,9 @@ export function createMediaObject<T extends MediaObject>(
         case 'playlist':
             return createMediaPlaylist(item, inLibrary) as T;
 
-        case 'track':
-            return createMediaItemFromTrack(item, inLibrary, position) as T;
+        default:
+            return createMediaItemFromTrack(item as SpotifyTrack, inLibrary, position) as T;
     }
-}
-
-function createMediaItemFromEpisode(episode: SpotifyEpisode): MediaItem {
-    return {
-        itemType: ItemType.Media,
-        mediaType: MediaType.Audio,
-        playbackType: PlaybackType.IFrame,
-        src: episode.uri,
-        externalUrl: episode.external_urls.spotify,
-        title: episode.name,
-        duration: episode.duration_ms / 1000,
-        thumbnails: episode.images as Thumbnail[],
-        unplayable: episode.is_playable === false ? true : undefined,
-        playedAt: episode.played_at
-            ? Math.floor((new Date(episode.played_at).getTime() || 0) / 1000)
-            : 0,
-        explicit: episode.explicit,
-    };
 }
 
 function createMediaAlbum(album: SpotifyAlbum, inLibrary?: boolean | undefined): MediaAlbum {
@@ -95,6 +74,7 @@ function createMediaAlbum(album: SpotifyAlbum, inLibrary?: boolean | undefined):
         trackCount: album.total_tracks,
         pager: createAlbumTracksPager(album),
         inLibrary,
+        isBookmarked: isBookmarked(album.uri),
         copyright: album.copyrights
             ?.map((copyright) => copyright.text)
             .filter((text) => !!text)
@@ -128,6 +108,7 @@ export function createSortableMediaArtist(
             : createArtistAlbumsPager(artist),
         inLibrary,
         addedAt: artist.added_at,
+        isBookmarked: isBookmarked(artist.uri),
         links: {
             self: true,
         },
@@ -153,6 +134,7 @@ function createMediaPlaylist(
             name: playlist.owner.display_name || '',
             url: playlist.owner.external_urls.spotify,
         },
+        isBookmarked: isBookmarked(playlist.uri),
         isChart: playlist.isChart,
         isPinned: pinStore.isPinned(playlist.uri),
         owned,
@@ -163,6 +145,7 @@ function createMediaPlaylist(
             ? {
                   deletable: true,
                   droppable: true,
+                  droppableTypes: ['text/x-spotify-tracks', 'text/uri-list'],
                   moveable: (trackCount || 0) <= SpotifyPlaylistItemsPager.MAX_SIZE_FOR_REORDER,
               }
             : undefined,
@@ -209,6 +192,7 @@ export function createMediaItemFromTrack(
         explicit: track.explicit,
         inLibrary,
         addedAt: track.added_at ? Math.floor((new Date(track.added_at).getTime() || 0) / 1000) : 0,
+        isBookmarked: isBookmarked(track.uri),
         links: {
             self: true,
             album: album?.uri,

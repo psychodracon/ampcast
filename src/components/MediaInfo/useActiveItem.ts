@@ -1,14 +1,15 @@
 import {useEffect, useState} from 'react';
 import {defer, filter, mergeMap, tap} from 'rxjs';
 import ItemType from 'types/ItemType';
-import LinearType from 'types/LinearType';
 import MediaItem from 'types/MediaItem';
 import MediaObject from 'types/MediaObject';
 import {getTextFromHtml, Logger} from 'utils';
 import lastfmApi from 'services/lastfm/lastfmApi';
 import listenbrainzApi from 'services/listenbrainz/listenbrainzApi';
-import {dispatchMetadataChanges, observeMetadataChange} from 'services/metadata';
+import theaudiodb from 'services/theaudiodb';
+import {dispatchDiff, dispatchMetadataChanges, observeMetadataChange} from 'services/metadata';
 import {getServiceFromSrc, isPersonalMedia} from 'services/mediaServices';
+import {canBookmark, isBookmarked} from 'services/localdb/bookmarks';
 import stationStore from 'services/internetRadio/stationStore';
 
 const logger = new Logger('useActiveItem');
@@ -27,7 +28,7 @@ export default function useActiveItem<T extends MediaObject | null>(
                         tap((item) => setActiveItem(item)),
                         mergeMap((item) => addServiceMetadata(item)),
                         tap((item) => setActiveItem(item)),
-                        mergeMap((item) => addDescription(item as MediaItem)),
+                        mergeMap((item) => addDescription(item)),
                         tap((item) => setActiveItem(item as T)),
                         filter((item) => item.itemType === ItemType.Media),
                         mergeMap((item) => listenbrainzApi.addMetadata(item as MediaItem)),
@@ -58,31 +59,16 @@ async function addServiceMetadata<T extends MediaObject>(item: T): Promise<T> {
     try {
         const prevItem = item;
         const service = getServiceFromSrc(item);
-        if (service?.addMetadata) {
+        if (service?.addMetadata && !item.synthetic) {
             item = await service.addMetadata?.(item);
         }
-        if (
-            item.itemType === ItemType.Media &&
-            item.linearType === LinearType.Station &&
-            item.isFavoriteStation === undefined
-        ) {
+        if (stationStore.canFavorite(item) && item.isFavoriteStation === undefined) {
             item = {...item, isFavoriteStation: stationStore.isFavorite(item)};
         }
-        let changed = false;
-        const values: Partial<T> = {};
-        const keys = Object.keys(item) as (keyof T)[];
-        keys.forEach((key) => {
-            if (item[key] !== prevItem[key]) {
-                changed = true;
-                values[key] = item[key];
-            }
-        });
-        if (changed) {
-            dispatchMetadataChanges({
-                match: (object) => object.src === item.src,
-                values,
-            });
+        if (canBookmark(item) && item.isBookmarked === undefined) {
+            item = {...item, isBookmarked: isBookmarked(item)};
         }
+        dispatchDiff(prevItem, item);
     } catch (err) {
         logger.error(err);
     }
@@ -108,8 +94,19 @@ async function addDescription<T extends MediaObject>(item: T): Promise<T> {
             return item;
         }
         if (description) {
-            [description]= description.split(/\s+Full Wikipedia article:/);
+            [description] = description.split(/\s+Full Wikipedia article:/);
             description += '\n\ncredit:lastfm';
+        } else {
+            if (item.itemType === ItemType.Artist) {
+                const artist = await theaudiodb.getMediaArtist(item);
+                description = artist?.description || '';
+            } else if (item.itemType === ItemType.Album) {
+                const album = await theaudiodb.getMediaAlbum(item);
+                description = album?.description || '';
+            }
+            if (description) {
+                description += '\n\ncredit:TheAudioDB';
+            }
         }
         item = {...item, description};
         dispatchMetadataChanges({

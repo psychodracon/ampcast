@@ -2,12 +2,13 @@ import md5 from 'md5';
 import {nanoid} from 'nanoid';
 import ItemType from 'types/ItemType';
 import Listen from 'types/Listen';
+import MediaAlbum from 'types/MediaAlbum';
 import MediaItem from 'types/MediaItem';
-import MediaObject from 'types/MediaObject';
 import MediaType from 'types/MediaType';
 import Thumbnail from 'types/Thumbnail';
-import {canScrobbleTrack, getScrobbledAt, getScrobbleAs} from 'services/scrobbleSettings';
 import {Logger, exists} from 'utils';
+import {LastFmProRequiredError} from 'services/errors';
+import {canScrobbleTrack, getScrobbledAt, getScrobbleAs} from 'services/scrobbleSettings';
 import {AddMetadataOptions, bestOf, isSameTrack} from 'services/metadata';
 import lastfmSettings from './lastfmSettings';
 
@@ -23,18 +24,17 @@ export class LastFmApi {
     private readonly host = `https://ws.audioscrobbler.com/2.0`;
     private readonly placeholderImage = '2a96cbd8b46e442fc41c2b86b821562f.png';
 
+    get fullAccess(): boolean {
+        return lastfmSettings.fullAccess;
+    }
+
     async getSignature(params: Record<string, string>): Promise<string> {
-        const keys = Object.keys(params);
-        let string = '';
-
-        keys.sort();
-        keys.forEach((key) => (string += key + params[key]));
-
         const secret = await lastfmSettings.getSecret();
-
-        string += secret;
-
-        return md5(string);
+        const keys = Object.keys(params);
+        let text = '';
+        keys.sort();
+        keys.forEach((key) => (text += key + params[key]));
+        return md5(text + secret);
     }
 
     async scrobble(items: Listen[]): Promise<void> {
@@ -86,6 +86,9 @@ export class LastFmApi {
         {overWrite, strictMatch}: AddMetadataOptions = {},
         signal?: AbortSignal
     ): Promise<T> {
+        if (!this.fullAccess) {
+            return item;
+        }
         try {
             const {title, artists: [artist] = []} = item;
             const trackInfo = await this.getTrackInfo(title, artist, {
@@ -141,16 +144,11 @@ export class LastFmApi {
     }
 
     async getThumbnails(
-        item: MediaObject,
+        item: MediaAlbum | MediaItem,
         signal?: AbortSignal
     ): Promise<readonly Thumbnail[] | undefined> {
-        const api_key = lastfmSettings.apiKey;
-        if (
-            !api_key ||
-            !item ||
-            (item.itemType !== ItemType.Album && item.itemType !== ItemType.Media)
-        ) {
-            return undefined;
+        if (!this.fullAccess) {
+            return;
         }
         let thumbnails: readonly Thumbnail[] | undefined;
         let album: string | undefined;
@@ -183,6 +181,9 @@ export class LastFmApi {
         artist: string | undefined,
         {autoCorrect, signal, ...options}: InfoOptions = {}
     ): Promise<LastFm.AlbumInfo | undefined> {
+        if (!this.fullAccess) {
+            return;
+        }
         try {
             if (artist) {
                 const params: Record<string, string> = {
@@ -211,6 +212,9 @@ export class LastFmApi {
         title: string,
         {autoCorrect, signal, ...options}: InfoOptions = {}
     ): Promise<LastFm.ArtistInfo | undefined> {
+        if (!this.fullAccess) {
+            return;
+        }
         try {
             const params: Record<string, string> = {
                 method: 'artist.getInfo',
@@ -237,6 +241,9 @@ export class LastFmApi {
         artist: string | undefined,
         {autoCorrect, signal, ...options}: InfoOptions = {}
     ): Promise<LastFm.TrackInfo | undefined> {
+        if (!this.fullAccess) {
+            return;
+        }
         try {
             if (artist) {
                 const params: Record<string, string> = {
@@ -263,10 +270,7 @@ export class LastFmApi {
     }
 
     async getUserInfo(): Promise<LastFm.UserInfo> {
-        return this.get({
-            method: 'user.getInfo',
-            user: lastfmSettings.userId,
-        });
+        return this.get({method: 'user.getInfo'});
     }
 
     createThumbnails(thumbs?: readonly LastFm.Thumbnail[]): Thumbnail[] | undefined {
@@ -280,49 +284,83 @@ export class LastFmApi {
     }
 
     async search(query: string): Promise<readonly MediaItem[]> {
-        const {
-            results: {trackmatches: {track: tracks = []} = {}},
-        } = await this.get<LastFm.TrackSearch>({
-            method: 'track.search',
-            track: query,
-            limit: 20,
-        });
-        return tracks.map((track) => ({
-            itemType: ItemType.Media,
-            mediaType: MediaType.Audio,
-            src: `lastfm:track:${nanoid()}`,
-            title: track.name,
-            artists: track?.artist ? [track.artist] : undefined,
-            duration: 0,
-            playedAt: 0,
-            thumbnails: this.createThumbnails(track.image),
-        }));
+        if (!this.fullAccess) {
+            return [];
+        }
+        try {
+            const {
+                results: {trackmatches: {track: tracks = []} = {}},
+            } = await this.get<LastFm.TrackSearch>({
+                method: 'track.search',
+                track: query,
+                limit: 20,
+            });
+            return tracks.map((track) => ({
+                itemType: ItemType.Media,
+                mediaType: MediaType.Audio,
+                src: `lastfm:track:${nanoid()}`,
+                title: track.name,
+                artists: track?.artist ? [track.artist] : undefined,
+                duration: 0,
+                playedAt: 0,
+                thumbnails: this.createThumbnails(track.image),
+            }));
+        } catch (err) {
+            logger.error(err);
+            return [];
+        }
     }
 
     async get<T>(params: any, signal?: AbortSignal): Promise<T> {
+        const api_key = await lastfmSettings.getApiKey();
+        if (!api_key) {
+            throw Error('No API key');
+        }
+        if (!this.fullAccess && params?.method !== 'user.getInfo') {
+            throw new LastFmProRequiredError();
+        }
         const path = `${this.host}?${new URLSearchParams({
             ...params,
-            api_key: lastfmSettings.apiKey,
+            api_key,
             format: 'json',
         })}`;
         const response = await fetch(path, {method: 'GET', signal});
         if (!response.ok) {
-            throw response;
+            let err: any;
+            try {
+                err = await response.json();
+            } catch {
+                // ignore
+            }
+            err = err || response;
+            throw err;
         }
         return response.json();
     }
 
     async post(params: Record<string, string>): Promise<Response> {
-        const token = lastfmSettings.token;
-        const sk = lastfmSettings.sessionKey;
-        const api_key = lastfmSettings.apiKey;
-        params = {...params, api_key, token, sk};
+        const api_key = await lastfmSettings.getApiKey();
+        if (!api_key) {
+            throw Error('No API key');
+        }
+        const {sessionKey: sk} = lastfmSettings;
+        if (!sk) {
+            throw Error('Not logged in');
+        }
+        params = {...params, api_key, sk};
         const headers = {'Content-Type': 'application/x-www-form-urlencoded'};
         const api_sig = await this.getSignature(params);
         const body = `${new URLSearchParams(params)}&api_sig=${api_sig}`;
         const response = await fetch(this.host, {method: 'POST', headers, body});
         if (!response.ok) {
-            throw response;
+            let err: any;
+            try {
+                err = await response.json();
+            } catch {
+                // ignore
+            }
+            err = err || response;
+            throw err;
         }
         return response;
     }

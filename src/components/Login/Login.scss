@@ -60,6 +60,10 @@
             background: #d60017;
         }
 
+        .bandcamp-browser & {
+            background: #0cacd7;
+        }
+
         .emby-browser & {
             background: #52b54b;
         }
@@ -101,6 +105,12 @@
         .plex-browser & {
             background: #282a2c;
             color: #e49f0d;
+        }
+
+        .soundcloud-browser & {
+            background: #ff5500;
+            color: black;
+            text-shadow: none;
         }
 
         .spotify-browser & {

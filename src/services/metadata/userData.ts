@@ -1,3 +1,4 @@
+import {WritableDeep} from 'type-fest';
 import {ListenData} from 'types/Listen';
 import MediaItem from 'types/MediaItem';
 import PlaylistItem from 'types/PlaylistItem';
@@ -5,7 +6,7 @@ import UserData from 'types/UserData';
 
 type TransientData = Pick<
     PlaylistItem,
-    'lookupStatus' | 'startTime' | 'playlistItemId' | 'isFavoriteStation' | 'nanoId' | 'links'
+    'lookupStatus' | 'startTime' | 'playlistItemId' | 'isFavoriteStation' | 'nanoId'
 >;
 
 export const userDataKeys: (keyof UserData | keyof ListenData | keyof TransientData)[] = [
@@ -15,6 +16,7 @@ export const userDataKeys: (keyof UserData | keyof ListenData | keyof TransientD
     'playCount',
     'globalPlayCount',
     'inLibrary',
+    'isBookmarked',
     'isPinned',
     'lastfmScrobbledAt',
     'listenbrainzScrobbledAt',
@@ -25,7 +27,6 @@ export const userDataKeys: (keyof UserData | keyof ListenData | keyof TransientD
     'playlistItemId',
     'isFavoriteStation',
     'nanoId',
-    'links',
 ];
 
 export function removeUserData<T extends Partial<MediaItem>>(item: T): Subtract<T, UserData> {
@@ -37,10 +38,10 @@ export function removeUserData<T extends Partial<MediaItem>>(item: T): Subtract<
             }
             return result;
         },
-        {} as unknown as Subtract<T, UserData>
+        {} as unknown as WritableDeep<MediaItem>
     );
     if (result.plex) {
-        delete (result.plex as any).playQueueItemID;
+        delete result.plex.playQueueItemID;
     }
-    return result;
+    return result as Subtract<T, UserData>;
 }

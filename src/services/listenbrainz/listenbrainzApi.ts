@@ -1,9 +1,11 @@
 import CreatePlaylistOptions from 'types/CreatePlaylistOptions';
 import ItemType from 'types/ItemType';
+import LinearType from 'types/LinearType';
 import Listen from 'types/Listen';
 import MediaItem from 'types/MediaItem';
 import MediaObject from 'types/MediaObject';
 import MediaPlaylist from 'types/MediaPlaylist';
+import MediaType from 'types/MediaType';
 import {Logger, chunk, getMediaObjectId, partition} from 'utils';
 import {dispatchMetadataChanges} from 'services/metadata';
 import {canScrobbleTrack, getScrobbledAt, getScrobbleAs} from 'services/scrobbleSettings';
@@ -34,12 +36,46 @@ export class ListenBrainzApi {
 
     private addMetadataLastCall = {key: '', result: [] as ListenBrainz.LookupMetadata[]};
 
+    async search(artist: string, title: string): Promise<readonly MediaItem[]> {
+        if (artist && title && this.token) {
+            const metadata = await this.post<ListenBrainz.LookupMetadata[]>('metadata/lookup/', {
+                recordings: [
+                    {
+                        recording_name: title,
+                        artist_name: artist,
+                    },
+                    {
+                        recording_name: artist,
+                        artist_name: title,
+                    },
+                ],
+            });
+
+            return metadata
+                .filter((item) => !!item.recording_mbid)
+                .map((item) => ({
+                    itemType: ItemType.Media,
+                    mediaType: MediaType.Audio,
+                    src: `listenbrainz:track:${item.recording_mbid}`,
+                    title: item.recording_name,
+                    artists: item.artist_credit_name ? [item.artist_credit_name] : undefined,
+                    album: item.release_name ?? undefined,
+                    recording_mbid: item.recording_mbid,
+                    release_mbid: item.release_mbid ?? undefined,
+                    artist_mbids: item.artist_mbids ?? undefined,
+                    duration: 0,
+                    playedAt: 0,
+                }));
+        }
+        return [];
+    }
+
     async addMetadata<T extends MediaItem>(item: T): Promise<T>;
     async addMetadata<T extends MediaItem>(items: readonly T[]): Promise<readonly T[]>;
     async addMetadata<T extends MediaItem>(lookup: T | readonly T[]): Promise<T | readonly T[]> {
         const isArray = Array.isArray(lookup);
         const items: readonly T[] = isArray ? lookup : [lookup];
-        if (!lookup || items.length === 0 || !getService('listenbrainz')?.isLoggedIn()) {
+        if (!lookup || items.length === 0 || !this.token) {
             return lookup;
         }
         try {
@@ -51,8 +87,6 @@ export class ListenBrainzApi {
                     // `recording_mbid` is required for ListenBrainz playlists and
                     // preferred for submissions of listen data.
                     // Only search if it is `undefined`.
-                    // We're not much interested in the rest of the data returned
-                    // by the lookup endpoint.
                     recording_mbid === undefined &&
                     artist &&
                     `${artist}${title}`.length < MAX_MAPPING_QUERY_LENGTH
@@ -107,7 +141,12 @@ export class ListenBrainzApi {
             // Update `itemMap` with retrieved values.
             values.forEach((values, index) => {
                 const lookupItem = lookupItems[index];
-                itemMap[lookupItem.src] = {...lookupItem, ...values};
+                let linearType = lookupItem.linearType;
+                if (values.recording_mbid && linearType === LinearType.Unknown) {
+                    linearType = LinearType.MusicTrack;
+                }
+                (values as any).linearType = linearType;
+                itemMap[lookupItem.src] = {...lookupItem, ...values, linearType};
             });
 
             dispatchMetadataChanges(
@@ -179,18 +218,18 @@ export class ListenBrainzApi {
         name: string,
         {description = '', isPublic, items = []}: CreatePlaylistOptions<T> = {}
     ): Promise<{playlist_mbid: string}> {
-        const userId = listenbrainzSettings.userId;
+        const userName = listenbrainzSettings.userName;
         items = await this.addMetadata(items);
         items = items.filter((item) => item.recording_mbid);
         return this.post('playlist/create', {
             playlist: {
                 extension: {
                     'https://musicbrainz.org/doc/jspf#playlist': {
-                        creator: userId,
+                        creator: userName,
                         public: isPublic,
                     },
                 },
-                creator: userId,
+                creator: userName,
                 title: name,
                 annotation: description,
                 track: items.map((item) => this.createPlaylistTrack(item)),
@@ -199,17 +238,17 @@ export class ListenBrainzApi {
     }
 
     async editPlaylist(playlist: MediaPlaylist): Promise<void> {
-        const userId = listenbrainzSettings.userId;
+        const userName = listenbrainzSettings.userName;
         const playlist_mbid = getMediaObjectId(playlist);
         await this.post(`playlist/edit/${playlist_mbid}`, {
             playlist: {
                 extension: {
                     'https://musicbrainz.org/doc/jspf#playlist': {
-                        creator: userId,
+                        creator: userName,
                         public: !!playlist.public,
                     },
                 },
-                creator: userId,
+                creator: userName,
                 title: playlist.title,
                 annotation: playlist.description || '',
             },
@@ -230,7 +269,7 @@ export class ListenBrainzApi {
                 params.recording_msids = recording_msids;
             }
             const {feedback} = await this.post<ListenBrainz.User.UserRecordingsFeedbackResponse>(
-                `feedback/user/${listenbrainzSettings.userId}/get-feedback-for-recordings`,
+                `feedback/user/${listenbrainzSettings.userName}/get-feedback-for-recordings`,
                 params
             );
             return items.map(
@@ -255,7 +294,7 @@ export class ListenBrainzApi {
         const {
             payload: {listening_activity},
         } = await this.get<ListenBrainz.Stats.ListeningActivityResponse>(
-            `stats/user/${listenbrainzSettings.userId}/listening-activity`,
+            `stats/user/${listenbrainzSettings.userName}/listening-activity`,
             {range}
         );
         return listening_activity;
@@ -265,14 +304,14 @@ export class ListenBrainzApi {
         const {
             payload: {count},
         } = await this.get<ListenBrainz.User.ListenCount>(
-            `user/${listenbrainzSettings.userId}/listen-count`
+            `user/${listenbrainzSettings.userName}/listen-count`
         );
         return count;
     }
 
     async getListens(params?: ListenBrainz.User.ListensParams): Promise<ListenBrainz.User.Listens> {
         const result = await this.get<ListenBrainz.User.Listens>(
-            `user/${listenbrainzSettings.userId}/listens`,
+            `user/${listenbrainzSettings.userName}/listens`,
             params
         );
         return result;
@@ -331,6 +370,10 @@ export class ListenBrainzApi {
         return response.json();
     }
 
+    private get token(): string {
+        return listenbrainzSettings.token;
+    }
+
     private createPlaylistTrack(item: MediaItem) {
         const host = this.webHost;
         const recording_mbid = item.recording_mbid;
@@ -355,12 +398,16 @@ export class ListenBrainzApi {
     }
 
     private async fetch(path: string, init: RequestInit, signed = false): Promise<Response> {
+        if (!this.token) {
+            throw Error('Not logged in');
+        }
+
         await this.applyRateLimiting();
 
         if (signed) {
             init.headers = {
                 ...init.headers,
-                Authorization: `Token ${listenbrainzSettings.token}`,
+                Authorization: `Token ${this.token}`,
             };
         }
 
@@ -426,6 +473,10 @@ export class ListenBrainzApi {
 
         const [serviceId] = item.src.split(':');
         switch (serviceId) {
+            case 'bandcamp':
+                info.music_service = 'bandcamp.com';
+                break;
+
             case 'soundcloud':
                 if (item.externalUrl) {
                     info.origin_url = item.externalUrl;

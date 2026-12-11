@@ -149,6 +149,13 @@
         }
     }
 
+    &-bandcamp {
+        .bandcamp-connected &,
+        &:not(.show-connectivity) {
+            fill: #0cacd7;
+        }
+    }
+
     &-emby {
         &-inner {
             fill: var(--background-color);
@@ -338,7 +345,11 @@
     }
 
     &-soundcloud {
-        color: #ff5500;
+        .soundcloud-connected &,
+        &:not(.show-connectivity) {
+            fill: #ff5500;
+            stroke: #ff5500;
+        }
     }
 
     &-spotify {

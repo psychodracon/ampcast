@@ -1,5 +1,4 @@
 import {chunk, sleep} from 'utils';
-import {refreshToken} from './spotifyAuth';
 import spotifySettings from './spotifySettings';
 
 export type SpotifyArtist = SpotifyApi.ArtistObjectFull;
@@ -337,10 +336,6 @@ export async function spotifyApiCallWithRetry<T>(apiCall: () => Promise<T>): Pro
         return result;
     } catch (err: any) {
         switch (err.status) {
-            case 401:
-                await refreshToken();
-                return apiCall();
-
             case 429: {
                 const retryAfter = Number(err.headers?.get('Retry-After'));
                 if (retryAfter && retryAfter <= 5) {

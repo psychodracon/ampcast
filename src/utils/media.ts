@@ -1,4 +1,6 @@
 import ItemType from 'types/ItemType';
+import LinearType from 'types/LinearType';
+import MediaItem from 'types/MediaItem';
 import browser from './browser';
 import {getContentType} from './fetch';
 
@@ -57,9 +59,17 @@ export function canPlayMedia(type: 'audio' | 'video', src: string): Promise<bool
     });
 }
 
+export function canProxy(): boolean {
+    return __target__ === 'docker' || __target__ === 'electron' || __dev__;
+}
+
+export function getProxyUrl(type: 'stream' | 'image', url: string): string {
+    return canProxy() ? `${location.origin}/${type}?url=${encodeURIComponent(url)}` : url;
+}
+
 export function getItemTypeFromSrc(src: string): ItemType {
     const [, type = ''] = src.split(':');
-    if (type.includes('artist')) {
+    if (type.includes('artist') || type.includes('user')) {
         return ItemType.Artist;
     } else if (type.includes('playlist')) {
         return ItemType.Playlist;
@@ -92,6 +102,7 @@ export function getMediaLabel(itemType: ItemType, serviceId?: string): string {
                 case 'lastfm':
                 case 'listenbrainz':
                 case 'plex':
+                case 'soundcloud':
                     return 'Tracks';
 
                 case 'youtube':
@@ -122,6 +133,11 @@ export async function isHlsMedia(url: string): Promise<boolean> {
     const contentType = await getContentType(url);
     return mediaTypes.hls.includes(contentType);
 }
+
+export function isInternetRadioStation(item: MediaItem): boolean {
+    return item?.linearType === LinearType.Station && /^https?:/.test(item.src);
+}
+
 
 export function srcToPath(src: string): string {
     const [serviceId, type, ...rest] = src.split(':');

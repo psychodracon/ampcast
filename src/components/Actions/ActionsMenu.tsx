@@ -6,6 +6,7 @@ import MediaItem from 'types/MediaItem';
 import MediaObject from 'types/MediaObject';
 import MediaPlaylist from 'types/MediaPlaylist';
 import {browser} from 'utils';
+import {canBookmark} from 'services/localdb/bookmarks';
 import {isListen} from 'services/localdb/listens';
 import {getService, getServiceFromSrc} from 'services/mediaServices';
 import {isServiceVisible} from 'services/mediaServices/servicesSettings';
@@ -102,6 +103,16 @@ export function ActionsMenuItems<T extends MediaObject>({
                     <PopupMenuSeparator />
                 </>
             ) : null}
+            {isSingleItem && canBookmark(item) ? (
+                <>
+                    <PopupMenuItem
+                        label={item.isBookmarked ? 'Remove from Bookmarks' : 'Add to Bookmarks'}
+                        value={item.isBookmarked ? Action.RemoveBookmark : Action.AddBookmark}
+                        key={'bookmark'}
+                    />
+                    <PopupMenuSeparator />
+                </>
+            ) : null}
             {isSingleItem ? (
                 <PopupMenuItem
                     label="Info…"
@@ -171,7 +182,7 @@ function ContextualActions<T extends MediaObject>({item, inListView}: Contextual
 
             {item.inLibrary === false && service?.canStore?.(item, inListView) ? (
                 <PopupMenuItem<Action>
-                    label={getLabelForAction(service, Action.AddToLibrary)}
+                    label={getLabelForAction(item, Action.AddToLibrary)}
                     value={Action.AddToLibrary}
                     key={Action.AddToLibrary}
                 />
@@ -179,7 +190,7 @@ function ContextualActions<T extends MediaObject>({item, inListView}: Contextual
 
             {item.inLibrary === true && service?.canStore?.(item, inListView) ? (
                 <PopupMenuItem<Action>
-                    label={getLabelForAction(service, Action.RemoveFromLibrary)}
+                    label={getLabelForAction(item, Action.RemoveFromLibrary)}
                     value={Action.RemoveFromLibrary}
                     disabled={service.id === 'apple'} // remove doesn't work (https://developer.apple.com/forums/thread/107807)
                     key={Action.RemoveFromLibrary}

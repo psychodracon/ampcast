@@ -11,7 +11,6 @@ const logger = new Logger('CovertArtController');
 export default class CovertArtController extends AbstractVisualizerPlayer<CoverArtVisualizer> {
     readonly player0: CovertArtPlayer;
     readonly player1: CovertArtPlayer;
-    private element: HTMLElement | null = null;
     private hidden$ = new BehaviorSubject(false);
     #currentIndex: 0 | 1 = 0;
 
@@ -29,6 +28,15 @@ export default class CovertArtController extends AbstractVisualizerPlayer<CoverA
     set autoplay(autoplay: boolean) {
         this.player0.autoplay = autoplay;
         this.player1.autoplay = autoplay;
+    }
+
+    get beatsStyle(): 'beats' | 'wave' {
+        return this.player0.beatsStyle;
+    }
+
+    set beatsStyle(style: 'beats' | 'wave') {
+        this.player0.beatsStyle = style;
+        this.player1.beatsStyle = style;
     }
 
     get currentIndex(): 0 | 1 {
@@ -64,7 +72,6 @@ export default class CovertArtController extends AbstractVisualizerPlayer<CoverA
         const beatsElement = element.querySelector('.beats-player') as HTMLElement;
         if (beatsElement) {
             element.hidden = this.hidden;
-            this.element = element;
         }
     }
 

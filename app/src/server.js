@@ -4,6 +4,7 @@ import net from 'node:net';
 import http from 'node:http';
 import {__dirname} from './config.js';
 import store from './store.js';
+import router from './router.js';
 
 const staticDir = path.resolve(__dirname, '../www');
 
@@ -21,41 +22,38 @@ const mimeTypes = {
     text: 'text/plain; charset=utf-8',
 };
 
-const app = http.createServer(async (req, res) => {
+const app = http.createServer((req, res) => {
+    router(req, res, handleRequest);
+});
+
+async function handleRequest(req, res) {
     const method = req.method;
     const url = req.url.replace(/[?#].*$/, '');
-    try {
-        let pathname = url;
-        if (pathname.endsWith('/')) {
-            pathname += 'index.html';
-        }
-        const filePath = path.join(staticDir, pathname);
-        const pathTraversal = !filePath.startsWith(staticDir);
-        const exists =
-            !pathTraversal &&
-            (await fs.promises.stat(filePath).then(
-                (stat) => stat.isFile(),
-                () => false
-            ));
-        if (exists) {
-            const ext = path.extname(pathname).substring(1).toLowerCase();
-            const mimeType = mimeTypes[ext] || mimeTypes.text;
-            const stream = fs.createReadStream(filePath);
-            res.writeHead(200, {'Content-Type': mimeType});
-            stream.pipe(res);
-            console.info(`${method} ${url} OK`);
-        } else {
-            console.warn(`${method} ${url} NOT FOUND`);
-            res.writeHead(404, {'Content-Type': mimeTypes.text});
-            res.end('Not found');
-        }
-    } catch (err) {
-        console.error(`${method} ${url} ERROR`);
-        console.error(err);
-        res.writeHead(500, {'Content-Type': mimeTypes.text});
-        res.end('Internal server error');
+    let pathname = url;
+    if (pathname.endsWith('/')) {
+        pathname += 'index.html';
     }
-});
+    const filePath = path.join(staticDir, pathname);
+    const pathTraversal = !filePath.startsWith(staticDir);
+    const exists =
+        !pathTraversal &&
+        (await fs.promises.stat(filePath).then(
+            (stat) => stat.isFile(),
+            () => false
+        ));
+    if (exists) {
+        const ext = path.extname(pathname).substring(1).toLowerCase();
+        const mimeType = mimeTypes[ext] || mimeTypes.text;
+        const stream = fs.createReadStream(filePath);
+        res.writeHead(200, {'Content-Type': mimeType});
+        stream.pipe(res);
+        console.info(`${method} ${url} OK`);
+    } else {
+        console.warn(`${method} ${url} NOT FOUND`);
+        res.writeHead(404, {'Content-Type': mimeTypes.text});
+        res.end('Not found');
+    }
+}
 
 let server = null;
 

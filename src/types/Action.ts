@@ -5,6 +5,8 @@ const enum Action {
     Info = 'info',
     AddToLibrary = 'library-add',
     RemoveFromLibrary = 'library-remove',
+    Follow = 'follow', // maps to `AddToLibrary`
+    Unfollow = 'unfollow', // maps to `RemoveFromLibrary`
     AddStation = 'station-add',
     EditStation = 'station-edit',
     RemoveStation = 'station-remove',
@@ -20,6 +22,8 @@ const enum Action {
     DeletePlaylist = 'delete-playlist',
     DeletePlaylistItems = 'delete-playlist-items',
     EditPlaylist = 'edit-playlist',
+    AddBookmark = 'add-bookmark',
+    RemoveBookmark = 'remove-bookmark',
 }
 
 export default Action;

@@ -13,7 +13,7 @@
 * Built-in visualizers: Milkdrop (Butterchurn) and others
 * Scrobbling for last.fm and ListenBrainz
 * Playback from last.fm/ListenBrainz (via search of logged in services)
-* Gapless playback / ReplayGain / Lyrics
+* ReplayGain / Lyrics
 * Internet radio
 
 ## Web app / PWA
@@ -60,10 +60,10 @@ cd ./ampcast
 npm i
 
 # build the web view
-npm run build:pwa
+npm run build:dev
 
 # start the web server
-npm run start:pwa
+npm run start:dev
 ```
 
 Navigate to http://localhost:8000 to run the app.
@@ -71,12 +71,10 @@ Navigate to http://localhost:8000 to run the app.
 Start the server with a different host/port:
 
 ```bash
-npm run start:pwa -- --host 1.2.3.4 --port 8001
+npm run start:dev -- --host 1.2.3.4 --port 8001
 ```
 
 You may get CORS errors using anything other than `localhost` but you have the option anyway.
-
-To use the development environment, replace 'pwa' with 'dev':
 
 ```bash
 npm run build:dev

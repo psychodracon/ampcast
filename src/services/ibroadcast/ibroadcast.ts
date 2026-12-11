@@ -9,6 +9,7 @@ import MediaPlaylist from 'types/MediaPlaylist';
 import MediaServiceId from 'types/MediaServiceId';
 import {PagerConfig} from 'types/Pager';
 import PersonalMediaService from 'types/PersonalMediaService';
+import PlaybackData from 'types/PlaybackData';
 import PlaybackType from 'types/PlaybackType';
 import ServiceType from 'types/ServiceType';
 import fetchFirstPage from 'services/pagers/fetchFirstPage';
@@ -79,7 +80,7 @@ const ibroadcast: PersonalMediaService = {
     getFilters,
     getMediaObject,
     getPlayableUrl,
-    getPlaybackType,
+    getPlaybackData,
     getPlaylistByName,
     loadLibrary,
     lookup,
@@ -179,10 +180,11 @@ function getMediaObject<T extends MediaObject>(src: string): Promise<T> {
 function getPlayableUrl(item: MediaItem): string {
     const {token, userId, bitRate} = ibroadcastSettings;
     if (token && userId) {
+        const YEAR = 31_536_000;
         const id = getIdFromSrc(item);
         const fileName = (item.fileName || '').replace('128', bitRate);
         const params = new URLSearchParams({
-            Expires: String(Math.floor(Date.now() / 1000)),
+            Expires: String(Math.floor(Date.now() / 1000) + YEAR),
             Signature: token.access_token,
             file_id: String(id),
             user_id: userId,
@@ -195,13 +197,16 @@ function getPlayableUrl(item: MediaItem): string {
     }
 }
 
-async function getPlaybackType(item: MediaItem): Promise<PlaybackType> {
+async function getPlaybackData(item: MediaItem): Promise<PlaybackData> {
+    let playbackType = PlaybackType.Direct;
     try {
-        const url = getPlayableUrl(item);
-        return url.includes('/hls') ? PlaybackType.HLS : PlaybackType.Direct;
+        if (getPlayableUrl(item).includes('/hls')) {
+            playbackType = PlaybackType.HLS;
+        }
     } catch {
-        return PlaybackType.Direct;
+        // Not logged in.
     }
+    return {playbackType};
 }
 
 async function getPlaylistByName(name: string): Promise<MediaPlaylist | undefined> {

@@ -16,9 +16,10 @@ import {
     timer,
 } from 'rxjs';
 import MediaItem from 'types/MediaItem';
+import PlaybackType from 'types/PlaybackType';
 import Player from 'types/Player';
 import {loadScript, Logger} from 'utils';
-import soundcloud from './soundcloud';
+import {getService} from 'services/mediaServices';
 
 const logger = new Logger('soundcloudPlayer');
 
@@ -47,9 +48,6 @@ export class SoundCloudPlayer implements Player<MediaItem> {
         this.element.className = 'soundcloud-player';
         this.element.allow = 'encrypted-media *; autoplay *;';
         this.element.hidden = true;
-        this.element.style.visibility = soundcloud.iframeAudioPlayback?.showContent
-            ? 'inherit'
-            : 'hidden';
 
         // Load new media.
         this.observePaused()
@@ -135,11 +133,15 @@ export class SoundCloudPlayer implements Player<MediaItem> {
     }
 
     canPlay(item: MediaItem): boolean {
-        return item.src.startsWith('soundcloud:');
+        const soundcloud = getService('soundcloud');
+        return (
+            item.src.startsWith('soundcloud:') &&
+            (item.playbackType === PlaybackType.IFrame || !soundcloud?.isLoggedIn())
+        );
     }
 
     load(item: MediaItem): void {
-        logger.log('load', item.src);
+        logger.log('load', item.src, item.startTime || 0);
         if (this.autoplay) {
             this.stopped = false;
         }
@@ -201,6 +203,10 @@ export class SoundCloudPlayer implements Player<MediaItem> {
         return this.paused$.value;
     }
 
+    private get showContent(): boolean {
+        return !!getService('soundcloud')?.iframeAudioPlayback?.showContent;
+    }
+
     private get src(): string | undefined {
         return this.item?.src;
     }
@@ -209,7 +215,7 @@ export class SoundCloudPlayer implements Player<MediaItem> {
         const item = this.item;
         if (item) {
             const [, type, id] = item.src.split(':');
-            return type === 'tracks' ? `https://api.soundcloud.com/tracks/${id}` : item.srcs?.[0];
+            return type === 'url' ? item.externalUrl : `https://api.soundcloud.com/tracks/${id}`;
         }
     }
 
@@ -225,6 +231,7 @@ export class SoundCloudPlayer implements Player<MediaItem> {
         if (this.player) {
             return;
         }
+        this.element.style.visibility = this.showContent ? 'inherit' : 'hidden';
         await this.loadPlayer();
         const loaded = await this.waitForPlayer();
         if (!loaded) {
@@ -242,9 +249,12 @@ export class SoundCloudPlayer implements Player<MediaItem> {
         const player = Widget(this.element);
 
         player.bind(READY, () => {
-            this.synchVolume();
-
-            player.bind(PLAY, () => this.playing$.next());
+            player.bind(ERROR, (err: unknown) => {
+                this.error$.next(err);
+            });
+            player.bind(PLAY, () => {
+                this.playing$.next();
+            });
             player.bind(PLAY_PROGRESS, ({currentPosition}: {currentPosition: number}) => {
                 if (!this.stopped) {
                     this.currentTime$.next(currentPosition / 1000);
@@ -257,7 +267,8 @@ export class SoundCloudPlayer implements Player<MediaItem> {
                     player.play();
                 }
             });
-            player.bind(ERROR, (e: unknown) => this.error$.next(e));
+
+            this.synchVolume();
 
             this.player = player;
             this.playerLoaded$.next(true);
@@ -290,19 +301,24 @@ export class SoundCloudPlayer implements Player<MediaItem> {
 
         this.player.load(this.url, {
             auto_play: true,
-            visual: true,
+            visual: this.showContent,
             single_active: false,
             buying: false,
             sharing: false,
             liking: false,
             download: false,
-            show_artwork: true,
+            show_artwork: this.showContent,
             show_comments: false,
+            show_playcount: false,
             callback: () => {
                 this.loadedSrc = item.src;
                 this.synchVolume();
-                this.player.getDuration((duration: number) => {
-                    this.duration$.next(duration / 1000);
+                this.player.getCurrentSound((sound: SoundCloud.Sound) => {
+                    if (sound.playable) {
+                        this.duration$.next(sound.duration / 1000);
+                    } else {
+                        this.error$.next(Error('Not playable'));
+                    }
                 });
                 if (startTime) {
                     this.player.seekTo(startTime * 1000);

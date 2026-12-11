@@ -9,6 +9,7 @@ import {Pinnable} from 'types/Pin';
 import PlayAction from 'types/PlayAction';
 import {Logger} from 'utils';
 import actionsStore from 'services/actions/actionsStore';
+import {addBookmark, removeBookmark} from 'services/localdb/bookmarks';
 import mediaPlayback from 'services/mediaPlayback';
 import pinStore from 'services/pins/pinStore';
 import playlist from 'services/playlist';
@@ -42,6 +43,8 @@ export default async function performAction<T extends MediaObject>(
             break;
 
         case Action.Rate:
+        case Action.Follow:
+        case Action.Unfollow:
         case Action.AddToLibrary:
         case Action.RemoveFromLibrary:
             performLibraryAction(action, item, payload);
@@ -59,6 +62,14 @@ export default async function performAction<T extends MediaObject>(
 
         case Action.Unpin:
             await pinStore.unpin(items as readonly Pinnable[]);
+            break;
+
+        case Action.AddBookmark:
+            await addBookmark(item);
+            break;
+
+        case Action.RemoveBookmark:
+            await removeBookmark(item);
             break;
 
         case Action.Info:
@@ -215,10 +226,12 @@ async function performLibraryAction<T extends MediaObject>(
                 break;
             }
 
+            case Action.Follow:
             case Action.AddToLibrary:
                 await actionsStore.store(item, true);
                 break;
 
+            case Action.Unfollow:
             case Action.RemoveFromLibrary:
                 await actionsStore.store(item, false);
                 break;

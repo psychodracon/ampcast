@@ -2,9 +2,10 @@
     "name": "ampcast-app",
     "productName": "ampcast",
     "desktopName": "org.rekkyrosso.ampcast",
-    "version": "0.10.1",
+    "version": "0.11.0",
     "description": "Ampcast music player",
     "homepage": "https://ampcast.app",
+    "license": "GPL-3.0",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/rekkyrosso/ampcast.git"
@@ -15,7 +16,6 @@
     },
     "type": "module",
     "main": "./src/main.js",
-    "license": "GPL-3.0",
     "scripts": {
         "start": "electron .",
         "build:mac": "electron-builder -- -mac",
@@ -24,7 +24,7 @@
     },
     "devDependencies": {
         "@electron/notarize": "^3.1.0",
-        "electron": "github:castlabs/electron-releases#v44.1.0+wvcus",
+        "electron": "github:castlabs/electron-releases#v44.9.3+wvcus",
         "electron-builder": "^26.17.0"
     },
     "dependencies": {
@@ -33,7 +33,8 @@
         "electron-store": "^11.0.2",
         "electron-unhandled": "^5.0.0",
         "electron-updater": "^6.3.2",
-        "electron-window-state": "^5.0.3"
+        "electron-window-state": "^5.0.3",
+        "http-proxy": "^1.18.1"
     },
     "engines": {
         "node": ">=24.x",

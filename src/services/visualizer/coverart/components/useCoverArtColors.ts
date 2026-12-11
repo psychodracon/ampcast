@@ -10,8 +10,10 @@ import {
     getSwatches,
 } from 'colorthief';
 import {
+    canProxy,
     exists,
     filterNotEmpty,
+    getProxyUrl,
     isDark,
     isDarker,
     isReadable,
@@ -36,7 +38,8 @@ export default function useCoverArtColors(coverArtUrl: string): CovertArtColors 
 
     useEffect(() => {
         setCoverArtColors(defaultColors);
-        if (!coverArtUrl) {
+        const imageUrl = tweakUrl(coverArtUrl);
+        if (!validateUrl(imageUrl)) {
             return;
         }
         const controller = new AbortController();
@@ -74,17 +77,22 @@ export default function useCoverArtColors(coverArtUrl: string): CovertArtColors 
         };
 
         img.crossOrigin = 'anonymous';
-        img.src = tweakUrl(coverArtUrl);
+        img.src = imageUrl;
 
         if (img.complete) {
             onload(img);
         } else {
             img.onload = () => onload(img);
             img.onerror = () => {
-                // Try again but break the cache.
                 const img = new Image();
                 img.crossOrigin = 'anonymous';
-                img.src = `${coverArtUrl}${coverArtUrl.includes('?') ? '&' : '?'}retry-ts=${Date.now()}`;
+
+                if (canProxy() && !imageUrl.startsWith(location.origin)) {
+                    img.src = getProxyUrl('image', imageUrl);
+                } else {
+                    // Try again but break the cache.
+                    img.src = `${imageUrl}${imageUrl.includes('?') ? '&' : '?'}retry-ts=${Date.now()}`;
+                }
 
                 if (img.complete) {
                     onload(img);
@@ -275,17 +283,33 @@ function findMostVibrant(palette: readonly ColorThiefColor[]): ColorThiefColor |
     }
 }
 
+function validateUrl(src: string): boolean {
+    try {
+        new URL(src);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function tweakUrl(src: string): string {
     // Re-arrange the search params to create a new URL.
     // This will bust the cache and return the same resource.
     // This fixes Plex errors re-fetching an image.
-    const url = new URL(src);
-    const [[key, value = ''] = []] = [...url.searchParams];
-    if (key) {
-        url.searchParams.delete(key);
-        url.searchParams.append(key, value);
+    try {
+        if (src.startsWith('/')) {
+            src = `${location.origin}${src}`;
+        }
+        const url = new URL(src);
+        const [[key, value = ''] = []] = [...url.searchParams];
+        if (key) {
+            url.searchParams.delete(key);
+            url.searchParams.append(key, value);
+        }
+        return String(url);
+    } catch {
+        return '';
     }
-    return String(url);
 }
 
 // function logColors(palette: readonly ColorThiefColor[], swatches: SwatchMap | null) {

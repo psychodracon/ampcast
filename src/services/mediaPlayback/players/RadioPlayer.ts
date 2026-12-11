@@ -263,9 +263,9 @@ export default class RadioPlayer implements Player<MediaItem> {
 
     canPlay(item: MediaItem): boolean {
         return (
-            item.src.includes(':radio:') ||
             item.src.includes(':artist-radio:') ||
-            item.src.includes(':song-radio:')
+            item.src.includes(':song-radio:') ||
+            item.src.startsWith('plex:radio:')
         );
     }
 
@@ -398,8 +398,8 @@ export default class RadioPlayer implements Player<MediaItem> {
         }
         try {
             if (item.playbackType === undefined) {
-                const playbackType = await this.service?.getPlaybackType?.(item);
-                item = {...item, playbackType};
+                const playbackData = await this.service?.getPlaybackData?.(item);
+                item = {...item, ...playbackData};
                 items[position] = item; // Mutate.
             }
         } catch (err) {

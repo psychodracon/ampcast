@@ -16,22 +16,25 @@ services:
       - IBROADCAST_CLIENT_ID=""
       - LASTFM_API_KEY=""
       - LASTFM_API_SECRET=""
+      - SOUNDCLOUD_CLIENT_ID=""
+      - SOUNDCLOUD_CLIENT_SECRET=""
       - SPOTIFY_CLIENT_ID=""
 
       # Enabled media services.
       # Available services:
-      #    apple,spotify,
+      #    apple,spotify,bandcamp,soundcloud,
       #    airsonic,ampache,emby,gonic,ibroadcast,jellyfin,navidrome,plex,subsonic,
       #    youtube,
       #    internet-radio,
       #    lastfm,listenbrainz
       # Disabling YouTube does not disable playback from YouTube.
       # The order of this list also defines the display order in the UI.
-      - ENABLED_SERVICES="" # Leave blank for all services
+      - ENABLED_SERVICES="" # Leave blank for all services.
+      - DISABLED_SERVICES="" # Ignored if ENABLED_SERVICES is set.
 
       # Initially visible services.
       # Changing this later will likely only affect new users.
-      - STARTUP_SERVICES="" # If you leave this blank you will get a start-up wizard
+      - STARTUP_SERVICES="" # If you leave this blank you will get a start-up wizard.
 
       ## Example:
       #- ENABLED_SERVICES="spotify,navidrome,lastfm,listenbrainz"

@@ -21,9 +21,9 @@ import MediaType from 'types/MediaType';
 import Pager, {Page, PagerConfig} from 'types/Pager';
 import PersonalMediaLibrary from 'types/PersonalMediaLibrary';
 import PersonalMediaService from 'types/PersonalMediaService';
-import {PersonalMediaServiceId} from 'types/MediaServiceId';
+import MediaServiceId from 'types/MediaServiceId';
 import Pin, {Pinnable} from 'types/Pin';
-import PlaybackType from 'types/PlaybackType';
+import PlaybackData from 'types/PlaybackData';
 import ServiceType from 'types/ServiceType';
 import {
     getItemTypeFromSrc,
@@ -53,6 +53,16 @@ import subsonicScrobbler from './subsonicScrobbler';
 import SubsonicSettings from './SubsonicSettings';
 import SubsonicUtils from './SubsonicUtils';
 
+const subsonicPlaylistsLayout: Partial<MediaListLayout> = {
+    card: {
+        h1: 'Name',
+        h2: 'Description',
+        h3: 'Progress',
+        data: 'TrackCount',
+    },
+    details: ['Name', 'Description', 'TrackCount', 'Progress'],
+};
+
 const subsonicPlaylistItemsLayout: Partial<MediaListLayout> = {
     view: 'details',
     card: defaultMediaItemCard,
@@ -76,8 +86,8 @@ export default class SubsonicService implements PersonalMediaService {
     readonly logger: Logger;
     readonly serviceType = ServiceType.PersonalMedia;
     readonly browsable = true;
-    readonly id: PersonalMediaServiceId;
-    readonly icon: PersonalMediaServiceId;
+    readonly id: MediaServiceId;
+    readonly icon: MediaServiceId;
     readonly name: string;
     readonly url: string;
     readonly listingName: string | undefined;
@@ -91,6 +101,9 @@ export default class SubsonicService implements PersonalMediaService {
     readonly login: (this: unknown) => Promise<void>;
     readonly logout: (this: unknown) => Promise<void>;
     readonly reconnect: (this: unknown) => Promise<void>;
+    disableRadios = false;
+    disableTopTracks = false;
+    loginHelpUrl = '';
 
     constructor(
         {
@@ -312,6 +325,9 @@ export default class SubsonicService implements PersonalMediaService {
             title: 'Playlists',
             icon: 'playlist',
             itemType: ItemType.Playlist,
+            primaryItems: {
+                layout: subsonicPlaylistsLayout,
+            },
             secondaryItems: subsonicPlaylistItems,
 
             search(): Pager<MediaPlaylist> {
@@ -737,7 +753,7 @@ export default class SubsonicService implements PersonalMediaService {
     }
 
     createSongsPager(item: MediaItem): Pager<MediaItem> {
-        if (item.mediaType === MediaType.Video) {
+        if (this.disableRadios || item.mediaType === MediaType.Video) {
             return new SimpleMediaPager(async () => [item]);
         } else {
             return new SimpleMediaPager(async () => {
@@ -759,6 +775,9 @@ export default class SubsonicService implements PersonalMediaService {
                 return createSingularMediaSource<MediaPlaylist>({
                     src,
                     itemType,
+                    primaryItems: {
+                        layout: subsonicPlaylistsLayout,
+                    },
                     secondaryItems: subsonicPlaylistItems,
                 }) as MediaSource<T>;
 
@@ -775,6 +794,9 @@ export default class SubsonicService implements PersonalMediaService {
             src: pin.src,
             itemType: ItemType.Playlist,
             isPin: true,
+            primaryItems: {
+                layout: subsonicPlaylistsLayout,
+            },
             secondaryItems: subsonicPlaylistItems,
         }) as MediaSource<T>;
     }
@@ -884,12 +906,12 @@ export default class SubsonicService implements PersonalMediaService {
         }
     }
 
-    async getPlaybackType(item: MediaItem): Promise<PlaybackType> {
-        return this.api.getPlaybackType(item);
-    }
-
     getPlayableUrl(item: MediaItem): string {
         return this.api.getPlayableUrl(item);
+    }
+
+    async getPlaybackData(item: MediaItem): Promise<PlaybackData> {
+        return this.api.getPlaybackData(item);
     }
 
     getServerInfo(): Promise<Record<string, string>> {
@@ -903,18 +925,20 @@ export default class SubsonicService implements PersonalMediaService {
     async lookup(
         artist: string,
         title: string,
-        limit = 10,
+        limit = 50,
         timeout?: number
     ): Promise<readonly MediaItem[]> {
         if (!artist || !title) {
             return [];
         }
+        // Bandcamp's Subsonic API currently not working with artist searches.
+        const query = this.id === 'bandcamp' ? title : `${artist} ${title}`;
         const options: Partial<PagerConfig> = {pageSize: limit, maxSize: limit, passive: true};
         const pager = new SubsonicPager<MediaItem>(
             this,
             ItemType.Media,
             async (offset: number, count: number): Promise<Page<Subsonic.Song>> => {
-                const items = await this.api.searchSongs(`${artist} ${title}`, offset, count);
+                const items = await this.api.searchSongs(query, offset, count);
                 return {items};
             },
             options
@@ -934,7 +958,7 @@ export default class SubsonicService implements PersonalMediaService {
         if (!this.canStore(item)) {
             return;
         }
-        const method = inLibrary ? 'star' : 'unstar';
+        const method = inLibrary ? 'star.view' : 'unstar.view';
         const id = this.getIdFromSrc(item);
         switch (item.itemType) {
             case ItemType.Media:
@@ -977,6 +1001,9 @@ export default class SubsonicService implements PersonalMediaService {
 
             search({q = ''}: {q?: string} = {}): Pager<T> {
                 q = q.trim();
+                if (!q && !api.openSubsonic) {
+                    return new SimplePager();
+                }
                 return new SubsonicPager(
                     service,
                     itemType,

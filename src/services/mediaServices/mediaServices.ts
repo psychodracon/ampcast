@@ -160,7 +160,11 @@ export function isMediaService(service: any): service is MediaService {
 }
 
 export function isPersonalMedia(item: MediaObject): boolean {
-    return getServiceFromSrc(item)?.serviceType === ServiceType.PersonalMedia;
+    // Internet radio tracks are considered personal media despite coming from a public media service.
+    return (
+        getServiceFromSrc(item)?.serviceType === ServiceType.PersonalMedia ||
+        isInternetRadioTrack(item)
+    );
 }
 
 export function isPersonalMediaService(service: MediaService): service is PersonalMediaService {
@@ -191,6 +195,7 @@ const playabilityByServiceId: Record<
     airsonic: Playability.LoggedIn,
     ampache: Playability.LoggedIn,
     apple: Playability.LoggedIn,
+    bandcamp: Playability.LoggedIn,
     emby: Playability.LoggedIn,
     gonic: Playability.LoggedIn,
     ibroadcast: Playability.LoggedIn,
@@ -238,15 +243,15 @@ export function isPlayableSrc(src: string, immediate?: boolean): boolean {
 }
 
 export function isPublicMedia(item: MediaObject): boolean {
-    return getServiceFromSrc(item)?.serviceType === ServiceType.PublicMedia;
+    // Internet radio tracks are considered personal media despite coming from a public media service.
+    return (
+        getServiceFromSrc(item)?.serviceType === ServiceType.PublicMedia &&
+        !isInternetRadioTrack(item)
+    );
 }
 
 export function isPublicMediaService(service: MediaService): service is PublicMediaService {
     return isMediaServiceType(service, ServiceType.PublicMedia);
-}
-
-export function isBranded(service: MediaService): boolean {
-    return ['apple', 'spotify', 'youtube'].includes(service.id);
 }
 
 export function isScrobbler(service: MediaService): boolean {
@@ -271,6 +276,10 @@ export async function waitForLogin(
         const mediaService = typeof service === 'string' ? getService(service) : service;
         return mediaService?.isLoggedIn() ?? true;
     }
+}
+
+function isInternetRadioTrack(item: MediaObject): boolean {
+    return item.src.startsWith('internet-radio:track:');
 }
 
 function isMediaServiceType(service: MediaService, type: ServiceType): boolean {

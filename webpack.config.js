@@ -23,13 +23,14 @@ module.exports = (args) => {
     // icecast-metadata-player libs.
     const icecastPlayerPath =
         './node_modules/icecast-metadata-player/build/icecast-metadata-player';
-    const icecastPlayerVersion = '1.17.13';
+    const icecastPlayerVersion = '1.17.15';
     const icecastPlayer = `${icecastPlayerPath}-${icecastPlayerVersion}`;
 
     if (__dev__) {
         rimrafSync(wwwDir);
     } else {
         rimrafSync(`${wwwDir}/v${packageJson.version}`);
+        rimrafSync(`${wwwDir}/service-worker-v2.js`);
     }
 
     const encodeString = (string) => {
@@ -168,13 +169,13 @@ module.exports = (args) => {
                 __ib_client_id__: getEnv('IBROADCAST_CLIENT_ID'),
                 __lf_api_key__: getEnv('LASTFM_API_KEY'),
                 __lf_api_secret__: getEnv('LASTFM_API_SECRET'),
+                __sc_client_id__: getEnv('SOUNDCLOUD_CLIENT_ID'),
                 __sp_client_id__: getEnv('SPOTIFY_CLIENT_ID'),
-                __td_client_id__: getEnv('TIDAL_CLIENT_ID'),
                 __yt_client_id__: getEnv('GOOGLE_CLIENT_ID'),
                 __enabled_services__: getEnv('ENABLED_SERVICES'),
+                __disabled_services__: getEnv('DISABLED_SERVICES'),
                 __startup_services__: getEnv('STARTUP_SERVICES'),
                 __personal_media_servers__: getPersonalMediaServers(),
-                __single_streaming_service__: env.SINGLE_STREAMING_SERVICE === 'true',
                 __icecast_player_version__: JSON.stringify(icecastPlayerVersion),
             }),
             new CopyPlugin({
@@ -201,7 +202,7 @@ module.exports = (args) => {
                     },
                 ],
             }),
-            __dev__
+            __dev__ || target === 'electron'
                 ? undefined
                 : new CopyPlugin({
                       patterns: [
@@ -221,7 +222,6 @@ module.exports = (args) => {
         ],
         resolve: {
             alias: {
-                assets: resolve(__dirname, 'src/assets/'),
                 components: resolve(__dirname, 'src/components/'),
                 hooks: resolve(__dirname, 'src/hooks/'),
                 services: resolve(__dirname, 'src/services/'),

@@ -1,5 +1,4 @@
-import type {Observable} from 'rxjs';
-import {Subject, distinctUntilChanged, map, of, switchMap} from 'rxjs';
+import {Subject, distinctUntilChanged, of, switchMap} from 'rxjs';
 import {nanoid} from 'nanoid';
 import type IcecastMetadataPlayer from 'icecast-metadata-player';
 import type {IcyMetadata, OggMetadata} from 'icecast-metadata-player';
@@ -9,7 +8,7 @@ import MediaItem from 'types/MediaItem';
 import MediaType from 'types/MediaType';
 import PlaybackType from 'types/PlaybackType';
 import PlaylistItem from 'types/PlaylistItem';
-import {filterNotEmpty, getTextFromHtml, loadLibrary, toUtf8, uniq} from 'utils';
+import {filterNotEmpty, getProxyUrl, getTextFromHtml, loadLibrary, toUtf8, uniq} from 'utils';
 import {addMetadataToRadioTrack, parsePlaylistFromUrl} from 'services/metadata';
 import HTML5Player from './HTML5Player';
 
@@ -24,16 +23,6 @@ export class IcecastPlayer extends HTML5Player {
         super(MediaType.Audio, 'icecast');
     }
 
-    observeNowPlaying(station: PlaylistItem): Observable<PlaylistItem> {
-        return this.metadata$.pipe(
-            map((metadata) => (this.src === station.src ? metadata : undefined)),
-            distinctUntilChanged((a, b) => a?.StreamTitle === b?.StreamTitle),
-            switchMap((metadata) =>
-                metadata ? this.createNowPlayingItem(metadata, station) : of(station)
-            )
-        );
-    }
-
     canPlay(item: MediaItem): boolean {
         return (
             super.canPlay(item) &&
@@ -44,27 +33,27 @@ export class IcecastPlayer extends HTML5Player {
     }
 
     protected async loadAndPlay(item: MediaItem): Promise<void> {
-        this.loadedSrc = item.src;
+        const url = this.getMediaSrc(item);
 
         if (this.player) {
             await this.player.detachAudioElement();
         }
 
         let endpoints: readonly string[] = [];
-        const url = this.getMediaSrc(item);
         if (item.playbackType === PlaybackType.IcecastM3u) {
-            endpoints = await parsePlaylistFromUrl(url);
+            const urls = await parsePlaylistFromUrl(url);
+            endpoints = urls.map((url) => (item.proxy ? getProxyUrl('stream', url) : url));
         } else {
-            endpoints = item.srcs?.[0] ? item.srcs : [url];
+            endpoints = [url];
         }
 
-        if (!endpoints?.[0]) {
+        if (!endpoints[0]) {
             throw Error('No media source');
         }
 
         const IcecastMetadataPlayer = await this.loadPlayer();
 
-        this.player = new IcecastMetadataPlayer(endpoints as string[], {
+        this.player = new IcecastMetadataPlayer(endpoints, {
             playbackMethod: 'html5',
             audioElement: this.element,
             metadataTypes: item.playbackType === PlaybackType.IcecastOgg ? ['icy', 'ogg'] : ['icy'],
@@ -79,10 +68,12 @@ export class IcecastPlayer extends HTML5Player {
             },
             onStop: () => {
                 if (!this.stopped) {
-                    console.warn('IcecastMetadataPlayer::onStop', `this.stopped=${this.stopped}`);
+                    this.logger.warn('onStop', `this.stopped=${this.stopped}`);
                 }
             },
         });
+
+        this.loadedSrc = url;
 
         if (!this.paused) {
             try {
@@ -130,29 +121,41 @@ export class IcecastPlayer extends HTML5Player {
         // Not needed
     }
 
+    protected watchNowPlaying(): void {
+        this.metadata$
+            .pipe(
+                distinctUntilChanged((a, b) => a?.StreamTitle === b?.StreamTitle),
+                switchMap((metadata) =>
+                    metadata ? this.createNowPlayingItem(metadata) : of(undefined)
+                )
+            )
+            .subscribe(this.nowPlaying$);
+    }
+
     private async createNowPlayingItem(
-        metadata: IcecastMetadata,
-        container: PlaylistItem
-    ): Promise<PlaylistItem> {
+        metadata: IcecastMetadata
+    ): Promise<PlaylistItem | undefined> {
+        if (__dev__) {
+            this.logger.info('onMetadata', metadata);
+        }
         try {
             return metadata.TITLE
-                ? this.createNowPlayingItemOgg(metadata, container)
-                : this.createNowPlayingItemIcy(metadata, container);
+                ? this.createNowPlayingItemOgg(metadata)
+                : this.createNowPlayingItemIcy(metadata);
         } catch (err) {
             this.logger.error(err);
-            return container;
         }
     }
 
     private async createNowPlayingItemIcy(
-        metadata: IcyMetadata,
-        station: PlaylistItem
-    ): Promise<PlaylistItem> {
+        metadata: IcyMetadata
+    ): Promise<PlaylistItem | undefined> {
+        const station = this.item;
         let artist = '';
         let title = getTextFromHtml(toUtf8(metadata?.StreamTitle || '')).replace(/\n+/g, ' ');
         let album: string | undefined;
-        if (!title) {
-            return station;
+        if (!station || !title) {
+            return;
         }
         const trimRegExp = /^[-\s]+|[-\s]+$/;
         const matchWithQuotes = /^"([^"]+)" by ([^"]+) from "([^"]*)"$/i.exec(title);
@@ -183,15 +186,18 @@ export class IcecastPlayer extends HTML5Player {
             }
         }
         if (!title) {
-            return station;
+            return;
         }
+
+        // Sites that play music only, without news, talk or ads.
+        const knownMusicOnlyHosts = ['somafm.com'];
+        const isProbablyMusic = knownMusicOnlyHosts.some((host) => station.src.includes(host));
 
         const item = await addMetadataToRadioTrack<PlaylistItem>({
             id: nanoid(),
-            src: `internet-radio:show:${metadata.StreamTitle}`,
+            src: `internet-radio:track:${metadata.StreamTitle}`,
             itemType: ItemType.Media,
             mediaType: MediaType.Audio,
-            linearType: LinearType.Show,
             title,
             artists: artist ? [artist] : undefined,
             album,
@@ -199,34 +205,23 @@ export class IcecastPlayer extends HTML5Player {
             stationSrc: station.src,
             duration: 0,
             playedAt: 0,
-        });
+        }, station);
 
-        if (!item.thumbnails) {
-            let thumbnails = station.thumbnails;
-            if (metadata.StreamUrl?.startsWith('http')) {
-                thumbnails = [
-                    {
-                        url: metadata.StreamUrl.replace('/somafm.com/', '/api.somafm.com/'),
-                        width: 500,
-                        height: 500,
-                    },
-                ];
-            }
-            if (thumbnails) {
-                return {...item, thumbnails};
-            }
+        if (isProbablyMusic) {
+            // Probably music.
+            (item as any).linearType = LinearType.MusicTrack;
         }
 
         return item;
     }
 
     private async createNowPlayingItemOgg(
-        metadata: OggMetadata,
-        station: PlaylistItem
-    ): Promise<PlaylistItem> {
+        metadata: OggMetadata
+    ): Promise<PlaylistItem | undefined> {
+        const station = this.item;
         const title = metadata.TITLE;
-        if (!title) {
-            return station;
+        if (!station || !title) {
+            return;
         }
         const artist = metadata.ARTIST || '';
         const date = metadata.DATE || '';
@@ -234,10 +229,9 @@ export class IcecastPlayer extends HTML5Player {
 
         const item = await addMetadataToRadioTrack<PlaylistItem>({
             id: nanoid(),
-            src: `internet-radio:show:${artist}-${title}`,
+            src: `internet-radio:track:${artist}-${title}`,
             itemType: ItemType.Media,
             mediaType: MediaType.Audio,
-            linearType: LinearType.Show,
             title,
             artists: artist ? [artist] : undefined,
             album: metadata.ALBUM,
@@ -248,13 +242,11 @@ export class IcecastPlayer extends HTML5Player {
             playedAt: 0,
             isrc: metadata.ISRC,
             year: date ? new Date(date).getFullYear() || undefined : undefined,
-        });
+        }, station);
 
-        if (!item.thumbnails) {
-            const thumbnails = station.thumbnails;
-            if (thumbnails) {
-                return {...item, thumbnails};
-            }
+        if (metadata.ISRC) {
+            // Probably music.
+            (item as any).linearType = LinearType.MusicTrack;
         }
 
         return item;
